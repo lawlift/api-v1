@@ -59,7 +59,7 @@ info:
 
     Send `base64(ciphertext)` as `data` and `base64(nonce)` as `nonce`. `ApiSecretKey` is the part of the API key after the `@`. NaCl requires a unique nonce for every message encrypted with the same keys, so never reuse a nonce, and encrypt only `data` this way. The nonce must decode to exactly 24 bytes, and `data` must be a base64 string exactly when a `nonce` is sent.
 
-    Legacy behavior, not recommended: an encrypted request can also carry `meta` as a base64 ciphertext, and Lawlift encrypts `clientName` and `caseName` with the nonce you sent. That puts several messages under one nonce, which NaCl does not allow, so keep sensitive values out of `meta`, `clientName` and `caseName` when you send encrypted data. `authorEmail` is always plain text.
+    When you send encrypted data, omit `meta`, `clientName` and `caseName`, even if their values are not sensitive: Lawlift would encrypt them with the same nonce, and any second message under a nonce weakens the protection of `data` too. The API still accepts `meta` as a base64 ciphertext for older integrations. `authorEmail` is always plain text.
 
     ### Changelog
 
@@ -197,7 +197,7 @@ paths:
       summary: Get a publication and its fields
       description: >-
         Returns a publication and the field names (`fields`) you can send in `data` when you generate a document from it.
-        The fields are those of the template version the publication serves: with manual versioning the version it is pinned to, never newer than the last published version; otherwise the current version.
+        The fields are those of the template version the publication serves: with manual versioning the version it is pinned to, never newer than the last published version; otherwise the current mappings of the template. A document generated from the publication can still use the version the publication is pinned to.
       operationId: getPublicationByShortId
       parameters:
         - name: shortId
@@ -335,7 +335,7 @@ paths:
         The publication must be published and must not be in "Questionnaire Only" mode.
         Values for fields that map to a text input field must be a string or a number; `null`, an empty string and a single `false` leave the field empty.
         For a serialized question send an array of several values: `null` entries in it are skipped, but `false` is not accepted there.
-        A one-element array is treated like its single value, so `[null]` and an empty array `[]` are rejected for a text input field.
+        A one-element array is unwrapped to its single value, but for a text input field `[null]` and an empty array `[]` are rejected, unlike a plain `null`.
       operationId: generateSecretUrlDocument
       requestBody:
         $ref: "#/components/requestBodies/SecretURLPublicationDocument"
