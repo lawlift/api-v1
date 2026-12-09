@@ -154,14 +154,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          description: There is no such template in your organization
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-              example:
-                error: api.template_not_found
-                message: Template not found.
+          $ref: "#/components/responses/TemplateNotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -229,7 +222,7 @@ paths:
         - encryption
       summary: Get the public encryption key
       description: >-
-        Returns the public key of your organization as plain text (base64). Use it to encrypt the `data` and `meta` of the document requests;
+        Returns the public key of your organization as plain text (base64). Use it to encrypt the `data` of the document requests;
         see "Encrypted requests" above.
       operationId: getEncryptionKey
       responses:
@@ -274,14 +267,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          description: There is no such template in your organization
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-              example:
-                error: api.template_not_found
-                message: Template not found.
+          $ref: "#/components/responses/TemplateNotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -334,7 +320,7 @@ paths:
         `data` must be plain JSON; this endpoint does not accept encrypted data, `meta`, `clientName` or `caseName`.
         The publication must be published and must not be in "Questionnaire Only" mode.
         Values for fields that map to a text input field must be a string or a number; `null`, an empty string and a single `false` leave the field empty.
-        For a serialized question send an array of several values: `null` entries in it are skipped, but `false` is not accepted there.
+        For a serialized question send an array of several values. For a text input field, `null` entries in it are skipped, but `false` is not accepted there.
         A one-element array is unwrapped to its single value, but for a text input field `[null]` and an empty array `[]` are rejected, unlike a plain `null`.
       operationId: generateSecretUrlDocument
       requestBody:
@@ -348,9 +334,6 @@ paths:
               schema:
                 type: string
               example: "https://app.lawlift.de/publications/document/A1b2C3d4E5f6G7h8I/yfoDmbuHp5TiQgEfb#secret=tf3BIEa5NVgM6UQhwGoDxwvdGiVmVS11pPxcXlHrSyv%252BwprPbfw32JKm6lTn96RUBO5JS6Z70vM%253D"
-          headers:
-            Cache-Control:
-              $ref: "#/components/headers/CacheControl"
         "400":
           description: >-
             The request body is invalid, or a value is mapped to a text input field but is not a string or a number.
@@ -375,11 +358,6 @@ paths:
                   value:
                     error: api.invalid_field_value
                     message: 'The following fields map to text input fields and must be a string or number: "client_name" (received boolean)'
-                invalidFieldValueArray:
-                  summary: An array with a value that is not a string, number or null
-                  value:
-                    error: api.invalid_field_value
-                    message: 'The following fields map to text input fields and must be a string or number: "client_name" (received array containing boolean)'
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -412,12 +390,6 @@ paths:
         "500":
           $ref: "#/components/responses/InternalServerError"
 components:
-  headers:
-    CacheControl:
-      description: Always `no-store`
-      schema:
-        type: string
-        example: no-store
   schemas:
     Id:
       type: string
@@ -779,9 +751,6 @@ components:
   responses:
     DocumentUrl:
       description: The link to the generated document, as a JSON string
-      headers:
-        Cache-Control:
-          $ref: "#/components/headers/CacheControl"
       content:
         application/json:
           schema:
@@ -789,9 +758,6 @@ components:
           example: "https://app.lawlift.de/Employment%20contract/A1b2C3d4E5f6G7h8I/yfoDmbuHp5TiQgEfb"
     PublicationDocumentUrl:
       description: The link to the generated publication document, as a JSON string
-      headers:
-        Cache-Control:
-          $ref: "#/components/headers/CacheControl"
       content:
         application/json:
           schema:
@@ -855,6 +821,15 @@ components:
           example:
             error: api.request.unexpected_method
             message: Unexpected request method.
+    TemplateNotFound:
+      description: There is no such template in your organization (`api.template_not_found`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: api.template_not_found
+            message: Template not found.
     PublicationNotFound:
       description: There is no such publication in your organization (`api.publication_not_found`)
       content:
