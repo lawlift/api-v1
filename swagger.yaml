@@ -18,19 +18,20 @@ info:
 
     To get the key, open a template in the Lawlift editor, open the template **Options** and enable **API mapping**. The key is then shown next to **API key:**. The option is only available when API access is enabled for your organization. The key belongs to your organization, not to the template: enabling the option again shows the same key. Treat it like a password.
 
-    Requests with a missing, malformed, unknown or inactive key get `401`.
+    Requests with a missing or invalid key get `401`.
 
     ### Requests
 
-    * Send request bodies as `Content-Type: application/json` (UTF-8). Any other content type gets `415`.
-    * Bodies are validated strictly: unknown keys, a missing `data` and nested objects inside `data` get `400`. Ids must match `^[A-Za-z0-9_-]{1,64}$`.
-    * A body can be at most 5 MiB (5,242,880 bytes); larger bodies get `413`.
-    * Responses are never cached (`Cache-Control: no-store`).
+    * Send the body of `POST` requests as `Content-Type: application/json` (UTF-8). Any other content type gets `415`.
+    * `POST` bodies are validated strictly: unknown keys, a missing `data` and nested objects inside `data` get `400`. Ids must match `^[A-Za-z0-9_-]{1,64}$`.
+    * A `POST` body can be at most 5 MiB (5,242,880 bytes); larger bodies get `413`. The checks of a `POST` body (content type, size, JSON, schema) run after the API key check.
+    * Every response carries `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
     * Only the paths and methods in this document exist. Any other path under `/api/v1/` gets `404`, and a known path with another method gets `405` with an `Allow` header. Both are answered before the API key is checked.
+    * Browser CORS preflight requests (`OPTIONS`) are not API operations: they are answered with an empty `200` before any of the rules above apply.
 
     ### Errors
 
-    Every error response is JSON of the form `{"error": "<code>", "message": "<text>"}`. Branch on the HTTP status and on `error`; the `message` is meant for humans and its wording can change. The `409` for a template that was never published also carries an `editorUrl`. Unexpected failures return `500` with the opaque code `api.internal_error` and no details.
+    Every error response of the operations below is JSON of the form `{"error": "<code>", "message": "<text>"}`. Branch on the HTTP status and on `error`; the `message` is meant for humans and its wording can change. The `409` for a template that was never published also carries an `editorUrl`. Unexpected failures return `500` with the opaque code `api.internal_error` and no details.
 
     | Status | Meaning |
     |---|---|
@@ -45,18 +46,20 @@ info:
 
     ### Encrypted requests
 
-    `POST /documents/generate` and `POST /publications/documents/generate` accept the answer data (`data`, and optionally `meta`) in two forms:
+    `POST /documents/generate` and `POST /publications/documents/generate` accept the answer data in `data` in two forms:
 
-    * **Plain JSON:** send `data` as an object. Lawlift encrypts it for you. Do not send a `nonce`.
-    * **Encrypted:** encrypt the JSON text of `data` (and of `meta`) yourself with [TweetNaCl](https://tweetnacl.js.org/) `nacl.box` and send the base64 ciphertexts in `data` and `meta`, together with the base64 `nonce`. The data then reaches Lawlift only as ciphertext.
+    * **Plain JSON:** send `data` as an object and no `nonce`. Lawlift encrypts it for you with your organization's encryption key, which exists once API mapping has been enabled. Without that key the request fails with `500`.
+    * **Encrypted:** encrypt the JSON text of `data` yourself with [TweetNaCl](https://tweetnacl.js.org/) `nacl.box` and send the base64 ciphertext as `data`, together with the base64 `nonce`. The answers then reach Lawlift only as ciphertext.
 
-    To encrypt, call `GET /encryption_key` once to get your organization's public key (base64). Generate a random 24-byte nonce for each request. Then:
+    To encrypt, call `GET /encryption_key` once to get your organization's public key (base64). For each request, generate a new random 24-byte nonce and compute:
 
     ```
     ciphertext = nacl.box(utf8(JSON.stringify(data)), nonce, base64decode(encryptionKey), base64decode(ApiSecretKey))
     ```
 
-    Send `base64(ciphertext)` as `data`, `base64(nonce)` as `nonce`, and the same for `meta` if you send it. `ApiSecretKey` is the part of the API key after the `@`. `authorEmail`, `clientName` and `caseName` always stay plain text. The nonce must decode to exactly 24 bytes, and `data` and `meta` must be base64 strings exactly when a `nonce` is sent.
+    Send `base64(ciphertext)` as `data` and `base64(nonce)` as `nonce`. `ApiSecretKey` is the part of the API key after the `@`. NaCl requires a unique nonce for every message encrypted with the same keys, so never reuse a nonce, and encrypt only `data` this way. The nonce must decode to exactly 24 bytes, and `data` must be a base64 string exactly when a `nonce` is sent.
+
+    Legacy behavior, not recommended: an encrypted request can also carry `meta` as a base64 ciphertext, and Lawlift encrypts `clientName` and `caseName` with the nonce you sent. That puts several messages under one nonce, which NaCl does not allow, so keep sensitive values out of `meta`, `clientName` and `caseName` when you send encrypted data. `authorEmail` is always plain text.
 
     ### Changelog
 
@@ -69,8 +72,8 @@ info:
     * Secret URL links carry the key in the `#secret=` fragment instead of the `?secret=` query parameter.
     * Templates, publications and flows are only visible to the API key's own organization; using another organization's id returns `404`.
     * With manual template versioning, a template that was never published gets `409` with the link to its editor.
-    * Field listings and the secret URL validation use the version of the template that is in use: the last published version with manual versioning.
-    * The secret URL endpoint returns `400` for values mapped to text input fields that are not a string or number, and accepts `null` entries in arrays of values.
+    * Field listings and the secret URL validation use the template version that is served: with manual versioning that is never newer than the last published version, and a publication keeps the older version it is pinned to.
+    * The secret URL endpoint returns `400` for values mapped to text input fields that are not a string or number, and accepts `null` entries in arrays of several values.
     * Documentation: added `GET /encryption_key` and the encrypted request format; corrected the response and request schemas, the examples and the path parameters of `/publication/{shortId}`.
 
 servers:
@@ -194,6 +197,7 @@ paths:
       summary: Get a publication and its fields
       description: >-
         Returns a publication and the field names (`fields`) you can send in `data` when you generate a document from it.
+        The fields are those of the template version the publication serves: with manual versioning the version it is pinned to, never newer than the last published version; otherwise the current version.
       operationId: getPublicationByShortId
       parameters:
         - name: shortId
@@ -300,13 +304,13 @@ paths:
         $ref: "#/components/requestBodies/PublicationDocument"
       responses:
         "200":
-          $ref: "#/components/responses/DocumentUrl"
+          $ref: "#/components/responses/PublicationDocumentUrl"
         "400":
           $ref: "#/components/responses/InvalidBody"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          $ref: "#/components/responses/PublicationNotFound"
+          $ref: "#/components/responses/PublicationOrTemplateNotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "413":
@@ -329,8 +333,9 @@ paths:
 
         `data` must be plain JSON; this endpoint does not accept encrypted data, `meta`, `clientName` or `caseName`.
         The publication must be published and must not be in "Questionnaire Only" mode.
-        Values for fields that map to a text input field must be a string or a number; `null`, an empty string and `false` leave the field empty.
-        For a serialized question send an array of values; `null` entries are accepted.
+        Values for fields that map to a text input field must be a string or a number; `null`, an empty string and a single `false` leave the field empty.
+        For a serialized question send an array of several values: `null` entries in it are skipped, but `false` is not accepted there.
+        A one-element array is treated like its single value, so `[null]` and an empty array `[]` are rejected for a text input field.
       operationId: generateSecretUrlDocument
       requestBody:
         $ref: "#/components/requestBodies/SecretURLPublicationDocument"
@@ -360,15 +365,25 @@ paths:
                   value:
                     error: api.request.body_validation_fail
                     message: "Match error: Unknown key in field nonce"
+                parse:
+                  summary: Not JSON
+                  value:
+                    error: api.request.body_parse_fail
+                    message: Request body is not valid UTF-8 encoded JSON.
                 invalidFieldValue:
                   summary: Not a text value
                   value:
                     error: api.invalid_field_value
                     message: 'The following fields map to text input fields and must be a string or number: "client_name" (received boolean)'
+                invalidFieldValueArray:
+                  summary: An array with a value that is not a string, number or null
+                  value:
+                    error: api.invalid_field_value
+                    message: 'The following fields map to text input fields and must be a string or number: "client_name" (received array containing boolean)'
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          $ref: "#/components/responses/PublicationNotFound"
+          $ref: "#/components/responses/PublicationOrTemplateNotFound"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "409":
@@ -484,7 +499,7 @@ components:
           type: string
         version:
           type: integer
-          description: The last published version
+          description: The last published version (the current version when your organization uses automatic versioning)
         draftVersion:
           type: integer
         createdAt:
@@ -587,26 +602,6 @@ components:
       type: string
       description: Standard base64 (with padding) of the `nacl.box` ciphertext
       pattern: '^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$'
-    Nonce:
-      type: string
-      nullable: true
-      description: Base64 of a 24-byte nonce. Send it only if `data` is encrypted; omit it or send `null` otherwise.
-      example: AAECAwQFBgcICQoLDA0ODxAREhMUFRYX
-    ImportData:
-      description: >-
-        The answers. An object (see `ApiData`) when no `nonce` is sent, otherwise the base64 ciphertext of the JSON text of that object.
-      oneOf:
-        - $ref: "#/components/schemas/ApiData"
-        - $ref: "#/components/schemas/Ciphertext"
-    ImportMeta:
-      description: >-
-        Custom meta data that is exported into the docx (`settings.xml`). Useful to insert data from your system and extract it from exported docx files.
-        An object when no `nonce` is sent, otherwise the base64 ciphertext of its JSON text.
-      oneOf:
-        - type: object
-          nullable: true
-          additionalProperties: true
-        - $ref: "#/components/schemas/Ciphertext"
     AuthorEmail:
       type: string
       nullable: true
@@ -625,7 +620,36 @@ components:
       nullable: true
       default: false
       description: Export the document automatically once it is rendered
+    PlainNonce:
+      type: string
+      nullable: true
+      enum:
+        - null
+      description: No nonce, because `data` is plain JSON. Omit it or send `null`.
+    EncryptedNonce:
+      type: string
+      pattern: '^[A-Za-z0-9+/]{32}$'
+      description: Base64 of the 24-byte nonce that was used for `data`. A new random nonce for every request.
+      example: AAECAwQFBgcICQoLDA0ODxAREhMUFRYX
+    PlainMeta:
+      type: object
+      nullable: true
+      additionalProperties: true
+      description: >-
+        Custom meta data that is exported into the docx (`settings.xml`). Useful to insert data from your system and extract it from exported docx files.
+      example:
+        crmId: "42"
+    EncryptedMeta:
+      type: string
+      nullable: true
+      pattern: '^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$'
+      description: Legacy, see "Encrypted requests". The base64 ciphertext of the JSON text of the meta data.
     DocumentGenerateRequest:
+      description: Plain JSON `data` without a `nonce`, or encrypted `data` with a `nonce`
+      anyOf:
+        - $ref: "#/components/schemas/DocumentGenerateRequestPlain"
+        - $ref: "#/components/schemas/DocumentGenerateRequestEncrypted"
+    DocumentGenerateRequestPlain:
       type: object
       additionalProperties: false
       required:
@@ -637,9 +661,9 @@ components:
             - $ref: "#/components/schemas/Id"
           description: The id of the template to generate the document from
         data:
-          $ref: "#/components/schemas/ImportData"
+          $ref: "#/components/schemas/ApiData"
         nonce:
-          $ref: "#/components/schemas/Nonce"
+          $ref: "#/components/schemas/PlainNonce"
         authorEmail:
           $ref: "#/components/schemas/AuthorEmail"
         clientName:
@@ -649,8 +673,39 @@ components:
         autoExport:
           $ref: "#/components/schemas/AutoExport"
         meta:
-          $ref: "#/components/schemas/ImportMeta"
+          $ref: "#/components/schemas/PlainMeta"
+    DocumentGenerateRequestEncrypted:
+      type: object
+      additionalProperties: false
+      required:
+        - templateId
+        - data
+        - nonce
+      properties:
+        templateId:
+          allOf:
+            - $ref: "#/components/schemas/Id"
+          description: The id of the template to generate the document from
+        data:
+          $ref: "#/components/schemas/Ciphertext"
+        nonce:
+          $ref: "#/components/schemas/EncryptedNonce"
+        authorEmail:
+          $ref: "#/components/schemas/AuthorEmail"
+        clientName:
+          $ref: "#/components/schemas/ClientName"
+        caseName:
+          $ref: "#/components/schemas/CaseName"
+        autoExport:
+          $ref: "#/components/schemas/AutoExport"
+        meta:
+          $ref: "#/components/schemas/EncryptedMeta"
     PublicationDocumentGenerateRequest:
+      description: Plain JSON `data` without a `nonce`, or encrypted `data` with a `nonce`
+      anyOf:
+        - $ref: "#/components/schemas/PublicationDocumentGenerateRequestPlain"
+        - $ref: "#/components/schemas/PublicationDocumentGenerateRequestEncrypted"
+    PublicationDocumentGenerateRequestPlain:
       type: object
       additionalProperties: false
       required:
@@ -662,9 +717,9 @@ components:
             - $ref: "#/components/schemas/Id"
           description: The `shortId` of the publication to generate the document from
         data:
-          $ref: "#/components/schemas/ImportData"
+          $ref: "#/components/schemas/ApiData"
         nonce:
-          $ref: "#/components/schemas/Nonce"
+          $ref: "#/components/schemas/PlainNonce"
         authorEmail:
           $ref: "#/components/schemas/AuthorEmail"
         clientName:
@@ -674,7 +729,33 @@ components:
         autoExport:
           $ref: "#/components/schemas/AutoExport"
         meta:
-          $ref: "#/components/schemas/ImportMeta"
+          $ref: "#/components/schemas/PlainMeta"
+    PublicationDocumentGenerateRequestEncrypted:
+      type: object
+      additionalProperties: false
+      required:
+        - shortId
+        - data
+        - nonce
+      properties:
+        shortId:
+          allOf:
+            - $ref: "#/components/schemas/Id"
+          description: The `shortId` of the publication to generate the document from
+        data:
+          $ref: "#/components/schemas/Ciphertext"
+        nonce:
+          $ref: "#/components/schemas/EncryptedNonce"
+        authorEmail:
+          $ref: "#/components/schemas/AuthorEmail"
+        clientName:
+          $ref: "#/components/schemas/ClientName"
+        caseName:
+          $ref: "#/components/schemas/CaseName"
+        autoExport:
+          $ref: "#/components/schemas/AutoExport"
+        meta:
+          $ref: "#/components/schemas/EncryptedMeta"
     SecretUrlGenerateRequest:
       type: object
       additionalProperties: false
@@ -706,6 +787,16 @@ components:
           schema:
             type: string
           example: "https://app.lawlift.de/Employment%20contract/A1b2C3d4E5f6G7h8I/yfoDmbuHp5TiQgEfb"
+    PublicationDocumentUrl:
+      description: The link to the generated publication document, as a JSON string
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControl"
+      content:
+        application/json:
+          schema:
+            type: string
+          example: "https://app.lawlift.de/publications/document/A1b2C3d4E5f6G7h8I/yfoDmbuHp5TiQgEfb"
     InvalidPathParameter:
       description: The id in the path is not valid (`api.request.invalid_parameter`)
       content:
@@ -729,7 +820,7 @@ components:
               summary: Missing data
               value:
                 error: api.request.body_validation_fail
-                message: "Match error: Missing key 'data'"
+                message: "Match error: Match error: Missing key 'data'"
             parse:
               summary: Not JSON
               value:
@@ -754,10 +845,9 @@ components:
       description: The method is not supported for this path
       headers:
         Allow:
-          description: The methods the path supports
+          description: The method the path supports (`GET` or `POST`)
           schema:
             type: string
-            example: GET
       content:
         application/json:
           schema:
@@ -766,22 +856,38 @@ components:
             error: api.request.unexpected_method
             message: Unexpected request method.
     PublicationNotFound:
-      description: There is no such publication in your organization (`api.publication_not_found`), or its template is missing (`api.template_not_found`)
+      description: There is no such publication in your organization (`api.publication_not_found`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: api.publication_not_found
+            message: Publication not found.
+    PublicationOrTemplateNotFound:
+      description: >-
+        There is no such publication in your organization (`api.publication_not_found`),
+        or the template of the publication is missing (`api.template_not_found`)
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
           examples:
-            get:
-              summary: From the GET endpoint
-              value:
-                error: api.publication_not_found
-                message: Publication not found.
-            generate:
-              summary: From the generate endpoints
+            publication:
+              summary: Unknown publication
               value:
                 error: api.publication_not_found
                 message: api.publication_not_found
+            template:
+              summary: The publication's template is missing
+              value:
+                error: api.template_not_found
+                message: api.template_not_found
+            templateSecretUrl:
+              summary: The publication's template is missing (secret URL endpoint)
+              value:
+                error: api.template_not_found
+                message: Template not found.
     TemplateNotPublished:
       description: >-
         Your organization uses manual versioning and the template was never published. The `editorUrl` opens the template in the editor, where its author presses Publish.
