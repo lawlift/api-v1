@@ -1,189 +1,463 @@
-openapi: 3.0.0
+openapi: 3.0.3
 info:
-  description: |
-    Welcome to the Lawlift API! You can use our API to access Lawlift API endpoints to export data from your system into Lawlift.
-
-    ### Authentication
-
-    Lawlift uses API keys to allow access to the API.
-
-    Lawlift expects the API key to be included in all API requests to the server in the request header in the following form:
-
-    ```Authorization: Bearer API_KEY```
-
-    You must replace API_KEY with your personal API key.
-
-    The API Auth key can be retrieved from the Lawlift app. Open a Template in editing mode, choose Options and enable the 'API Mapping'. The API key will be displayed unencrypted below.
-
-    NOTE: The API auth key will be in the form: \<ApiClientId>@\<ApiSecretKey>
-
-  version: "1.2.0"
   title: "Lawlift API"
+  version: "2.0.0"
   termsOfService: "https://www.lawlift.com/privacy"
   contact:
     email: support@lawlift.com
-servers:
-  # Added by API Auto Mocking Plugin
-  #- description: SwaggerHub API Auto Mocking
-  #  url: https://virtserver.swaggerhub.com/sarasate/APIv1/1.0.0
-  # Added by API Auto Mocking Plugin
-  # - description: SwaggerHub API Auto Mocking
-  #   url: https://virtserver.swaggerhub.com/sarasate/APIv1/1.0.0
-  - url: "https://app.lawlift.de/api/v1"
-  # - url: 'http://localhost:3000/api/v1'
-tags:
-  - name: documents
-    description: Generate a document in the Lawlift app with imported data
-  - name: templates
-    description: Endpoints for templates
-  - name: publications
-    description: Endpoints for publications
-paths:
-  /publications/documents/generate:
-    post:
-      tags:
-        - publications
-      description: Generate a document for a publication
-      responses:
-        "200":
-          description: Returns a link to a generated document based on a publication
-          content:
-            application/json:
-              schema:
-                type: string
-                example: "https://app.lawlift.de/publications/document/YSHqK23Y7RGAtFHB6/yfoDmbuHp5TiQgEfb"
-      requestBody:
-        $ref: "#/components/requestBodies/PublicationDocument"
-  /publications/documents/generate/secret-url:
-    post:
-      tags:
-        - publications
-      description: Generate a document from a publication, accessible via a "secret" parameter in the URL. No additional authentication necessary.
-      responses:
-        "200":
-          description: Generates a document based on a publication and provides a "secret" parameter in the URL for accessing it. The "secret" parameter in the URL is used for authorization, ensuring only users with the "secret" can access the document.
-          content:
-            application/json:
-              schema:
-                type: string
-                example: "https://app.lawlift.de/publications/document/YSHqK23Y7RGAtFHB6/yfoDmbuHp5TiQgEfb?secret=tf3BIEa5NVgM6UQhwGoDxwvdGiVmVS11pPxcXlHrSyv%252BwprPbfw32JKm6lTn96RUBO5JS6Z70vM%253D"
-        "405":
-          description: Unexpected request method
-        "401":
-          description: Authentication failed
-        "500":
-          description: "Internal server error"
-          content:
-            application/json:
-              schema:
-                type: string
-                example: "No publication found for the given shortId"
+  description: |
+    Welcome to the Lawlift API! Use it to list your templates and publications, and to generate Lawlift documents and publication documents that are pre-filled with data from your own system.
 
-      requestBody:
-        $ref: "#/components/requestBodies/SecretURLPublicationDocument"
-  /publication/{publicationId}:
-    get:
-      tags:
-        - publications
-      description: Get Publication by ID
-      operationId: getPublicationById
-      parameters:
-        - name: publicationId
-          in: path
-          description: ID of the publication that needs to be fetched
-          required: true
-          schema:
-            type: string
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Publication"
-      security:
-        - Bearer: []
-  /publications:
-    get:
-      tags:
-        - publications
-      description: Get Publications
-      responses:
-        "200":
-          description: OK
-  /documents/generate:
-    post:
-      tags:
-        - documents
-      summary: Generate document link
-      operationId: generateDocument
-      responses:
-        "200":
-          description: Returns a link to a generated document
-          content:
-            application/json:
-              schema:
-                type: string
-                example: "https://app.lawlift.de/Contract/YSHqK23Y7RGAtFHB6/yfoDmbuHp5TiQgEfb"
-        "405":
-          description: Invalid input
-      security:
-        - Bearer: []
-      requestBody:
-        $ref: "#/components/requestBodies/Document"
+    ### Authentication
+
+    Every endpoint requires an API key. Send it in the `Authorization` header of each request:
+
+    ```Authorization: Bearer API_KEY```
+
+    Replace `API_KEY` with your organization's API key, which has the form `<ApiClientId>@<ApiSecretKey>`.
+
+    To get the key, open a template in the Lawlift editor, open the template **Options** and enable **API mapping**. The key is then shown next to **API key:**. The option is only available when API access is enabled for your organization. The key belongs to your organization, not to the template: enabling the option again shows the same key. Treat it like a password.
+
+    Requests with a missing or invalid key get `401`.
+
+    ### Requests
+
+    * Send the body of `POST` requests as `Content-Type: application/json` (UTF-8). Any other content type gets `415`.
+    * `POST` bodies are validated strictly: unknown keys, a missing `data` and nested objects inside `data` get `400`. Ids must match `^[A-Za-z0-9_-]{1,64}$`.
+    * A `POST` body can be at most 5 MiB (5,242,880 bytes); larger bodies get `413`. The checks of a `POST` body (content type, size, JSON, schema) run after the API key check.
+    * Every response carries `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+    * Only the paths and methods in this document exist. Any other path under `/api/v1/` gets `404`, and a known path with another method gets `405` with an `Allow` header. Both are answered before the API key is checked.
+    * Browser CORS preflight requests (`OPTIONS`) are not API operations: they are answered with an empty `200` before any of the rules above apply.
+
+    ### Errors
+
+    Every error response of the operations below is JSON of the form `{"error": "<code>", "message": "<text>"}`. Branch on the HTTP status and on `error`; the `message` is meant for humans and its wording can change. The `409` for a template that was never published also carries an `editorUrl`. Unexpected failures return `500` with the opaque code `api.internal_error` and no details.
+
+    | Status | Meaning |
+    |---|---|
+    | 400 | The path parameter or the request body is invalid |
+    | 401 | The API key is missing or invalid |
+    | 404 | The path, template, publication or encryption key does not exist for your organization. Another organization's ids also give `404`. |
+    | 405 | The method is not supported for this path; see the `Allow` header |
+    | 409 | The template or publication cannot be used in its current state |
+    | 413 | The request body is larger than 5 MiB |
+    | 415 | The request body is not `application/json`; see the `Accept-Post` header |
+    | 500 | Unexpected error |
+
+    ### Encrypted requests
+
+    `POST /documents/generate` and `POST /publications/documents/generate` accept the answer data in `data` in two forms:
+
+    * **Plain JSON:** send `data` as an object and no `nonce`. Lawlift encrypts it for you with your organization's encryption key, which exists once API mapping has been enabled. Without that key the request fails with `500`.
+    * **Encrypted:** encrypt the JSON text of `data` yourself with [TweetNaCl](https://tweetnacl.js.org/) `nacl.box` and send the base64 ciphertext as `data`, together with the base64 `nonce`. The answers then reach Lawlift only as ciphertext.
+
+    To encrypt, call `GET /encryption_key` once to get your organization's public key (base64). For each request, generate a new random 24-byte nonce and compute:
+
+    ```
+    ciphertext = nacl.box(utf8(JSON.stringify(data)), nonce, base64decode(encryptionKey), base64decode(ApiSecretKey))
+    ```
+
+    Send `base64(ciphertext)` as `data` and `base64(nonce)` as `nonce`. `ApiSecretKey` is the part of the API key after the `@`. Never reuse a nonce: NaCl requires a unique one for every message. The nonce must decode to exactly 24 bytes, and `data` must be a base64 string exactly when a `nonce` is sent.
+
+    When you send encrypted data, send one encrypted `data` value with a fresh nonce for every request, and omit `meta`, `clientName` and `caseName`. `authorEmail` is always plain text. For older integrations the API still accepts `meta` as a base64 ciphertext.
+
+    ### Changelog
+
+    **2.0.0** (breaking changes for integrations)
+
+    * Requests with a body must use `Content-Type: application/json`, or they get `415` with an `Accept-Post` header.
+    * Request bodies are validated strictly: unknown keys, a missing `data` and nested values inside `data` get `400`. Ids are type-checked, and bodies are limited to 5 MiB.
+    * Errors are JSON `{error, message}` with 4xx status codes instead of 500s. An unknown template id gets `404` instead of `200 null`. Unexpected errors return an opaque `500`.
+    * An unknown path gets `404`, and a wrong method gets `405` with an `Allow` header.
+    * Secret URL links carry the key in the `#secret=` fragment instead of the `?secret=` query parameter.
+    * Templates, publications and flows are only visible to the API key's own organization; using another organization's id returns `404`.
+    * With manual template versioning, a template that was never published gets `409` with the link to its editor.
+    * Field listings and the secret URL validation use the template version that is served: with manual versioning that is never newer than the last published version, and a publication keeps the older version it is pinned to.
+    * The secret URL endpoint returns `400` for values mapped to text input fields that are not a string or number, and accepts `null` entries in arrays of several values.
+    * Documentation: added `GET /encryption_key` and the encrypted request format; corrected the response and request schemas, the examples and the path parameters of `/publication/{shortId}`.
+
+servers:
+  - url: "https://{host}/api/v1"
+    description: Your Lawlift deployment
+    variables:
+      host:
+        default: app.lawlift.de
+        description: The host you open Lawlift on. Dedicated deployments use their own host.
+tags:
+  - name: templates
+    description: Read your templates and the fields you can fill through the API
+  - name: publications
+    description: Read your publications, and generate publication documents
+  - name: documents
+    description: Generate a document from a template
+  - name: encryption
+    description: The public key for encrypted requests
+security:
+  - Bearer: []
+paths:
   /templates:
     get:
       tags:
         - templates
-      summary: Get list of active templates
-      description: Returns a map of status codes to quantities
-      operationId: getTemplates
+      summary: List templates
+      description: Returns the templates of your organization. Deleted templates are not listed. Each template only has the properties that are set on it.
+      operationId: listTemplates
       responses:
         "200":
-          description: successful operation
+          description: The templates of your organization
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties:
-                  type: integer
-                  format: int32
-      security:
-        - Bearer: []
-
+                type: array
+                items:
+                  $ref: "#/components/schemas/TemplateSummary"
+              example:
+                - _id: "A1b2C3d4E5f6G7h8I"
+                  name: Employment contract
+                  tags: ["hr"]
+                  createdAt: "2026-03-02T09:15:00.000Z"
+                  lastUpdated: "2026-11-20T14:02:11.000Z"
+                  languages:
+                    original: en
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
   "/template/{templateId}":
     get:
       tags:
         - templates
-      summary: Get data for a specific template
+      summary: Get a template and its fields
       description: >-
-        Retrieve available fields for a template.
+        Returns a template and the field names (`fields`) you can send in `data` when you generate a document from it.
+        The fields are the mapped fields of the version of the template that documents are generated from:
+        the last published version if your organization uses manual versioning, otherwise the current version.
       operationId: getTemplateById
       parameters:
         - name: templateId
           in: path
-          description: ID of template that needs to be fetched
+          description: The id of the template
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/Id"
       responses:
         "200":
-          description: successful operation
+          description: The template with its mapped fields
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Template"
         "400":
-          description: Invalid ID supplied
+          $ref: "#/components/responses/InvalidPathParameter"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
-          description: Template not found
-security:
-  - Bearer: []
+          $ref: "#/components/responses/TemplateNotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/TemplateNotPublished"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /publications:
+    get:
+      tags:
+        - publications
+      summary: List publications
+      description: Returns the publications of your organization. Deleted publications are not listed.
+      operationId: listPublications
+      responses:
+        "200":
+          description: The publications of your organization
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Publication"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  "/publication/{shortId}":
+    get:
+      tags:
+        - publications
+      summary: Get a publication and its fields
+      description: >-
+        Returns a publication and the field names (`fields`) you can send in `data` when you generate a document from it.
+        The fields are those of the template version the publication serves: with manual versioning the version it is pinned to, never newer than the last published version; otherwise the current mappings of the template. A document generated from the publication can still use the version the publication is pinned to.
+      operationId: getPublicationByShortId
+      parameters:
+        - name: shortId
+          in: path
+          description: The `shortId` of the publication
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+      responses:
+        "200":
+          description: The publication with its mapped fields
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicationWithFields"
+        "400":
+          $ref: "#/components/responses/InvalidPathParameter"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/PublicationNotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /encryption_key:
+    get:
+      tags:
+        - encryption
+      summary: Get the public encryption key
+      description: >-
+        Returns the public key of your organization as plain text (base64). Use it to encrypt the `data` of the document requests;
+        see "Encrypted requests" above.
+      operationId: getEncryptionKey
+      responses:
+        "200":
+          description: The base64 encoded public key
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: "lSYPcxSYNiV5GSZBmcYv0BC/mTgCbUcWhSufCjHzBiw="
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Your organization has no encryption key yet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: api.request.not_found
+                message: No encryption key configured.
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /documents/generate:
+    post:
+      tags:
+        - documents
+      summary: Generate a document from a template
+      description: >-
+        Creates a Lawlift document from one of your templates, pre-filled with `data`, and returns the link to it.
+        With manual versioning, the template must have been published at least once.
+      operationId: generateDocument
+      requestBody:
+        $ref: "#/components/requestBodies/Document"
+      responses:
+        "200":
+          $ref: "#/components/responses/DocumentUrl"
+        "400":
+          $ref: "#/components/responses/InvalidBody"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/TemplateNotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/TemplateNotPublished"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /publications/documents/generate:
+    post:
+      tags:
+        - publications
+      summary: Generate a document from a publication
+      description: >-
+        Creates a document from one of your publications, pre-filled with `data`, and returns the link to it.
+      operationId: generatePublicationDocument
+      requestBody:
+        $ref: "#/components/requestBodies/PublicationDocument"
+      responses:
+        "200":
+          $ref: "#/components/responses/PublicationDocumentUrl"
+        "400":
+          $ref: "#/components/responses/InvalidBody"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/PublicationOrTemplateNotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /publications/documents/generate/secret-url:
+    post:
+      tags:
+        - publications
+      summary: Generate a document from a publication with a secret URL
+      description: >-
+        Creates a document from one of your publications, pre-filled with `data`, and returns a link that opens it without any further sign-in.
 
+
+        **This API call requires your API key like every other call.** The returned link does not: whoever has the complete link, including the part after `#secret=`, can open the document. The part after `#` is the key that decrypts the data. Browsers do not send it to the server. Use the link exactly as it is returned and share it only with the people who should see the document.
+
+
+        `data` must be plain JSON; this endpoint does not accept encrypted data, `meta`, `clientName` or `caseName`.
+        The publication must be published and must not be in "Questionnaire Only" mode.
+        Values for fields that map to a text input field must be a string or a number; `null`, an empty string and a single `false` leave the field empty.
+        For a serialized question send an array of several values. For a text input field, `null` entries in it are skipped, but `false` is not accepted there.
+        A one-element array is unwrapped to its single value, but for a text input field `[null]` and an empty array `[]` are rejected, unlike a plain `null`.
+      operationId: generateSecretUrlDocument
+      requestBody:
+        $ref: "#/components/requestBodies/SecretURLPublicationDocument"
+      responses:
+        "200":
+          description: >-
+            The link to the generated document. The secret is in the `#secret=` fragment.
+          content:
+            application/json:
+              schema:
+                type: string
+              example: "https://app.lawlift.de/publications/document/A1b2C3d4E5f6G7h8I/yfoDmbuHp5TiQgEfb#secret=tf3BIEa5NVgM6UQhwGoDxwvdGiVmVS11pPxcXlHrSyv%252BwprPbfw32JKm6lTn96RUBO5JS6Z70vM%253D"
+        "400":
+          description: >-
+            The request body is invalid, or a value is mapped to a text input field but is not a string or a number.
+            `error` is `api.request.body_parse_fail`, `api.request.body_validation_fail` or `api.invalid_field_value`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                validation:
+                  summary: Invalid body
+                  value:
+                    error: api.request.body_validation_fail
+                    message: "Match error: Unknown key in field nonce"
+                parse:
+                  summary: Not JSON
+                  value:
+                    error: api.request.body_parse_fail
+                    message: Request body is not valid UTF-8 encoded JSON.
+                invalidFieldValue:
+                  summary: Not a text value
+                  value:
+                    error: api.invalid_field_value
+                    message: 'The following fields map to text input fields and must be a string or number: "client_name" (received boolean)'
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/PublicationOrTemplateNotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          description: >-
+            The publication cannot be used. `error` is `api.publication_not_published` (publish it first)
+            or `api.unsupported_publication_mode` ("Questionnaire Only" mode is not supported by the API).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                notPublished:
+                  summary: Unpublished publication
+                  value:
+                    error: api.publication_not_published
+                    message: This publication exists but is unpublished. Please, publish it.
+                questionnaireOnly:
+                  summary: Questionnaire Only mode
+                  value:
+                    error: api.unsupported_publication_mode
+                    message: 'This publication is in "Questionnaire Only" mode. This mode is not yet supported by the API. Please, switch the publication mode.'
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 components:
   schemas:
+    Id:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{1,64}$'
+      example: A1b2C3d4E5f6G7h8I
+    Error:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Stable error code
+          example: api.request.body_validation_fail
+        message:
+          type: string
+          description: Readable reason. The wording can change.
+    TemplateNotPublishedError:
+      allOf:
+        - $ref: "#/components/schemas/Error"
+        - type: object
+          required:
+            - editorUrl
+          properties:
+            editorUrl:
+              type: string
+              description: The link to the template in the editor, where its author presses Publish
+              example: "https://app.lawlift.de/A1b2C3d4E5f6G7h8I/Employment%20contract/edit/template"
+    Languages:
+      type: object
+      nullable: true
+      properties:
+        original:
+          type: string
+          example: en
+        translated:
+          type: string
+          example: de
+    TemplateSummary:
+      type: object
+      required:
+        - _id
+      properties:
+        _id:
+          type: string
+        name:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUpdated:
+          type: string
+          format: date-time
+        lastUsed:
+          type: string
+          format: date-time
+        languages:
+          $ref: "#/components/schemas/Languages"
     Template:
       type: object
+      required:
+        - _id
+        - fields
       properties:
         _id:
           type: string
@@ -197,186 +471,509 @@ components:
           type: string
         version:
           type: integer
+          description: The last published version (the current version when your organization uses automatic versioning)
         draftVersion:
           type: integer
         createdAt:
           type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        languages:
+          $ref: "#/components/schemas/Languages"
         timesUsed:
           type: integer
-        languages:
-          type: object
-          properties:
-            original:
-              type: string
-            translated:
-              type: string
         documentsGenerated:
           type: integer
         fields:
-          type: array
-          items:
-            type: string
-            description: Mapped field name
+          $ref: "#/components/schemas/Fields"
+    Fields:
+      type: array
+      description: The mapped field names, to use as keys in `data`
+      items:
+        type: string
+      example:
+        - client_name
+        - accepted
     Publication:
       type: object
+      required:
+        - _id
+        - shortId
       properties:
-        id:
+        _id:
           type: string
         shortId:
           type: string
-        templateId:
-          type: string
+          description: The id to use in `/publication/{shortId}` and in the `shortId` of generate requests
         name:
+          type: string
+        templateId:
           type: string
         status:
           type: object
           properties:
-            publishedAt:
-              type: string
             published:
               type: boolean
+            publishedAt:
+              type: string
+              format: date-time
         version:
           type: integer
+          description: The template version the publication is bound to
+        settings:
+          type: object
+          description: The publication settings. The set of properties depends on the publication.
+          additionalProperties: true
         createdAt:
           type: string
+          format: date-time
         updatedAt:
           type: string
+          format: date-time
         tags:
           type: array
           items:
             type: string
-        fields:
-          type: array
+    PublicationWithFields:
+      allOf:
+        - $ref: "#/components/schemas/Publication"
+        - type: object
+          required:
+            - fields
+          properties:
+            fields:
+              $ref: "#/components/schemas/Fields"
+    ApiValue:
+      description: An answer value
+      oneOf:
+        - type: string
+          nullable: true
+        - type: number
+        - type: boolean
+        - type: array
+          description: The values of a serialized question
           items:
+            oneOf:
+              - type: string
+                nullable: true
+              - type: number
+              - type: boolean
+    ApiData:
+      type: object
+      description: >-
+        The answers, with the mapped field names as keys. A value is a string, number, boolean or `null`, or an array of those for a serialized question. Nested objects are not allowed.
+      additionalProperties:
+        $ref: "#/components/schemas/ApiValue"
+      example:
+        client_name: Acme GmbH
+        accepted: true
+        signatories: ["Anna Becker", "Jonas Weber"]
+    Ciphertext:
+      type: string
+      description: Standard base64 (with padding) of the `nacl.box` ciphertext
+      pattern: '^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$'
+    AuthorEmail:
+      type: string
+      nullable: true
+      description: The email of the author of the document. It is used if it belongs to a user of your organization.
+      example: anna.becker@example.com
+    ClientName:
+      type: string
+      nullable: true
+      description: The name of the client
+    CaseName:
+      type: string
+      nullable: true
+      description: The name of the case
+    AutoExport:
+      type: boolean
+      nullable: true
+      default: false
+      description: Export the document automatically once it is rendered
+    PlainNonce:
+      type: string
+      nullable: true
+      enum:
+        - null
+      description: No nonce, because `data` is plain JSON. Omit it or send `null`.
+    EncryptedNonce:
+      type: string
+      pattern: '^[A-Za-z0-9+/]{32}$'
+      description: Base64 of the 24-byte nonce that was used for `data`. A new random nonce for every request.
+      example: AAECAwQFBgcICQoLDA0ODxAREhMUFRYX
+    PlainMeta:
+      type: object
+      nullable: true
+      additionalProperties: true
+      description: >-
+        Custom meta data that is exported into the docx (`settings.xml`). Useful to insert data from your system and extract it from exported docx files.
+      example:
+        crmId: "42"
+    EncryptedMeta:
+      type: string
+      nullable: true
+      pattern: '^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$'
+      description: Legacy, see "Encrypted requests". The base64 ciphertext of the JSON text of the meta data.
+    DocumentGenerateRequest:
+      description: Plain JSON `data` without a `nonce`, or encrypted `data` with a `nonce`
+      anyOf:
+        - $ref: "#/components/schemas/DocumentGenerateRequestPlain"
+        - $ref: "#/components/schemas/DocumentGenerateRequestEncrypted"
+    DocumentGenerateRequestPlain:
+      type: object
+      additionalProperties: false
+      required:
+        - templateId
+        - data
+      properties:
+        templateId:
+          allOf:
+            - $ref: "#/components/schemas/Id"
+          description: The id of the template to generate the document from
+        data:
+          $ref: "#/components/schemas/ApiData"
+        nonce:
+          $ref: "#/components/schemas/PlainNonce"
+        authorEmail:
+          $ref: "#/components/schemas/AuthorEmail"
+        clientName:
+          $ref: "#/components/schemas/ClientName"
+        caseName:
+          $ref: "#/components/schemas/CaseName"
+        autoExport:
+          $ref: "#/components/schemas/AutoExport"
+        meta:
+          $ref: "#/components/schemas/PlainMeta"
+    DocumentGenerateRequestEncrypted:
+      type: object
+      additionalProperties: false
+      required:
+        - templateId
+        - data
+        - nonce
+      properties:
+        templateId:
+          allOf:
+            - $ref: "#/components/schemas/Id"
+          description: The id of the template to generate the document from
+        data:
+          $ref: "#/components/schemas/Ciphertext"
+        nonce:
+          $ref: "#/components/schemas/EncryptedNonce"
+        authorEmail:
+          $ref: "#/components/schemas/AuthorEmail"
+        clientName:
+          $ref: "#/components/schemas/ClientName"
+        caseName:
+          $ref: "#/components/schemas/CaseName"
+        autoExport:
+          $ref: "#/components/schemas/AutoExport"
+        meta:
+          $ref: "#/components/schemas/EncryptedMeta"
+    PublicationDocumentGenerateRequest:
+      description: Plain JSON `data` without a `nonce`, or encrypted `data` with a `nonce`
+      anyOf:
+        - $ref: "#/components/schemas/PublicationDocumentGenerateRequestPlain"
+        - $ref: "#/components/schemas/PublicationDocumentGenerateRequestEncrypted"
+    PublicationDocumentGenerateRequestPlain:
+      type: object
+      additionalProperties: false
+      required:
+        - shortId
+        - data
+      properties:
+        shortId:
+          allOf:
+            - $ref: "#/components/schemas/Id"
+          description: The `shortId` of the publication to generate the document from
+        data:
+          $ref: "#/components/schemas/ApiData"
+        nonce:
+          $ref: "#/components/schemas/PlainNonce"
+        authorEmail:
+          $ref: "#/components/schemas/AuthorEmail"
+        clientName:
+          $ref: "#/components/schemas/ClientName"
+        caseName:
+          $ref: "#/components/schemas/CaseName"
+        autoExport:
+          $ref: "#/components/schemas/AutoExport"
+        meta:
+          $ref: "#/components/schemas/PlainMeta"
+    PublicationDocumentGenerateRequestEncrypted:
+      type: object
+      additionalProperties: false
+      required:
+        - shortId
+        - data
+        - nonce
+      properties:
+        shortId:
+          allOf:
+            - $ref: "#/components/schemas/Id"
+          description: The `shortId` of the publication to generate the document from
+        data:
+          $ref: "#/components/schemas/Ciphertext"
+        nonce:
+          $ref: "#/components/schemas/EncryptedNonce"
+        authorEmail:
+          $ref: "#/components/schemas/AuthorEmail"
+        clientName:
+          $ref: "#/components/schemas/ClientName"
+        caseName:
+          $ref: "#/components/schemas/CaseName"
+        autoExport:
+          $ref: "#/components/schemas/AutoExport"
+        meta:
+          $ref: "#/components/schemas/EncryptedMeta"
+    SecretUrlGenerateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - shortId
+        - data
+      properties:
+        shortId:
+          allOf:
+            - $ref: "#/components/schemas/Id"
+          description: The `shortId` of the publication to generate the document from
+        data:
+          $ref: "#/components/schemas/ApiData"
+        authorEmail:
+          $ref: "#/components/schemas/AuthorEmail"
+        autoExport:
+          type: boolean
+          nullable: true
+          default: false
+          description: Export the document automatically when it is opened
+  responses:
+    DocumentUrl:
+      description: The link to the generated document, as a JSON string
+      content:
+        application/json:
+          schema:
             type: string
+          example: "https://app.lawlift.de/Employment%20contract/A1b2C3d4E5f6G7h8I/yfoDmbuHp5TiQgEfb"
+    PublicationDocumentUrl:
+      description: The link to the generated publication document, as a JSON string
+      content:
+        application/json:
+          schema:
+            type: string
+          example: "https://app.lawlift.de/publications/document/A1b2C3d4E5f6G7h8I/yfoDmbuHp5TiQgEfb"
+    InvalidPathParameter:
+      description: The id in the path is not valid (`api.request.invalid_parameter`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: api.request.invalid_parameter
+            message: Malformed id in path.
+    InvalidBody:
+      description: >-
+        The request body is not valid UTF-8 JSON (`api.request.body_parse_fail`) or does not match the schema (`api.request.body_validation_fail`).
+        A body fails the schema if it has an unknown key, no `data`, a nested value in `data`, an id that is not a string, a `nonce` that is not 24 bytes,
+        or `data` or `meta` of the wrong kind for the `nonce` (ciphertext strings exactly when a `nonce` is sent).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              summary: Missing data
+              value:
+                error: api.request.body_validation_fail
+                message: "Match error: Match error: Missing key 'data'"
+            parse:
+              summary: Not JSON
+              value:
+                error: api.request.body_parse_fail
+                message: Request body is not valid UTF-8 encoded JSON.
+    Unauthorized:
+      description: The API key is missing, malformed, unknown or inactive
+      headers:
+        WWW-Authenticate:
+          description: Always `Bearer`
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: api.request.authentication_failed
+            message: Authentication failed.
+    MethodNotAllowed:
+      description: The method is not supported for this path
+      headers:
+        Allow:
+          description: The method the path supports (`GET` or `POST`)
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: api.request.unexpected_method
+            message: Unexpected request method.
+    TemplateNotFound:
+      description: There is no such template in your organization (`api.template_not_found`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: api.template_not_found
+            message: Template not found.
+    PublicationNotFound:
+      description: There is no such publication in your organization (`api.publication_not_found`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: api.publication_not_found
+            message: Publication not found.
+    PublicationOrTemplateNotFound:
+      description: >-
+        There is no such publication in your organization (`api.publication_not_found`),
+        or the template of the publication is missing (`api.template_not_found`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            publication:
+              summary: Unknown publication
+              value:
+                error: api.publication_not_found
+                message: api.publication_not_found
+            template:
+              summary: The publication's template is missing
+              value:
+                error: api.template_not_found
+                message: api.template_not_found
+            templateSecretUrl:
+              summary: The publication's template is missing (secret URL endpoint)
+              value:
+                error: api.template_not_found
+                message: Template not found.
+    TemplateNotPublished:
+      description: >-
+        Your organization uses manual versioning and the template was never published. The `editorUrl` opens the template in the editor, where its author presses Publish.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/TemplateNotPublishedError"
+          example:
+            error: template-not-published
+            message: The template "Employment contract" has not been published yet. Its editor must press Publish in the LAWLIFT editor before the template can be used.
+            editorUrl: "https://app.lawlift.de/A1b2C3d4E5f6G7h8I/Employment%20contract/edit/template"
+    PayloadTooLarge:
+      description: The request body is larger than 5 MiB (`api.request.body_too_large`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: api.request.body_too_large
+            message: Request body exceeds 5242880 bytes.
+    UnsupportedMediaType:
+      description: 'The request has no `Content-Type: application/json` (UTF-8) (`api.request.unsupported_media_type`)'
+      headers:
+        Accept-Post:
+          description: Always `application/json`
+          schema:
+            type: string
+            example: application/json
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: api.request.unsupported_media_type
+            message: 'Request body must be sent as "Content-Type: application/json" (UTF-8).'
+    InternalServerError:
+      description: Unexpected error. The reason is not disclosed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: api.internal_error
+            message: Internal server error.
   requestBodies:
-    Data:
-      content:
-        application/json:
-          schema:
-            type: string
     Document:
+      required: true
       content:
         application/json:
           schema:
-            type: object
-            required:
-              - templateId
-              - data
-            properties:
-              templateId:
-                type: string
-                description: The Id of the template from which a document should be generated.
-              data:
-                type: object
-                description: "The data object with the mapped fields, can be serialized JSON or encrypted with tweet-nacl (Base64)."
-                example:
-                  {
-                    "fieldName1": true,
-                    fieldName2: false,
-                    fieldName3: "First name",
-                    serialField1: ["namePerson1", "namePerson2", "namePerson2"],
-                    serialField2: ["namePerson1", "namePerson2", "namePerson2"],
-                  }
-              authorEmail:
-                type: string
-                description: Email of the author of the document.
-              clientName:
-                type: string
-                description: The name of the client.
-              caseName:
-                type: string
-                description: The name of the case.
-              autoExport:
-                type: boolean
-                description: Automatically exports fully rendered documents.
-                example: false
-              meta:
-                type: object
-                description: "Custom meta data fields that will be exported into docx (settings.xml). Useful to insert data from your system and extract it from exported docx files."
-                example: { "metaField1": "value1", "metaField2": "value2" }
-              nonce:
-                type: string
-                description: Only required if data payload is encrypted.
-                example: null
-
+            $ref: "#/components/schemas/DocumentGenerateRequest"
+          examples:
+            plain:
+              summary: Plain JSON data
+              value:
+                templateId: "A1b2C3d4E5f6G7h8I"
+                data:
+                  client_name: Acme GmbH
+                  accepted: true
+                  signatories: ["Anna Becker", null, "Jonas Weber"]
+                authorEmail: anna.becker@example.com
+                clientName: Acme GmbH
+                caseName: "2026-114"
+                autoExport: false
+                meta:
+                  crmId: "42"
+            encrypted:
+              summary: Encrypted data (illustrative ciphertext)
+              value:
+                templateId: "A1b2C3d4E5f6G7h8I"
+                data: "pPwwCexLpvyE1XJmX2Sz2uMtI9QZ0r1N2c0eoVq6zQ4rZ2nNQjR1p3hZ2s0="
+                nonce: AAECAwQFBgcICQoLDA0ODxAREhMUFRYX
     PublicationDocument:
+      required: true
       content:
         application/json:
           schema:
-            type: object
-            required:
-              - templateId
-              - data
-            properties:
-              shortId:
-                type: string
-                description: The shortId of the publication from which a document should be generated.
-              data:
-                type: object
-                description: "The data object with the mapped fields, can be serialized JSON or encrypted with tweet-nacl (Base64)."
-                example:
-                  {
-                    "fieldName1": true,
-                    fieldName2: false,
-                    fieldName3: "First name",
-                    serialField1: ["namePerson1", "namePerson2", "namePerson2"],
-                    serialField2: ["namePerson1", "namePerson2", "namePerson2"],
-                  }
-              authorEmail:
-                type: string
-                description: Email of the author of the document.
-              clientName:
-                type: string
-                description: The name of the client.
-              caseName:
-                type: string
-                description: The name of the case.
-              autoExport:
-                type: boolean
-                description: Automatically exports fully rendered documents.
-                example: false
-              meta:
-                type: object
-                description: "Custom meta data fields that will be exported into docx (settings.xml). Useful to insert data from your system and extract it from exported docx files."
-                example: { "metaField1": "value1", "metaField2": "value2" }
-              nonce:
-                type: string
-                description: Only required if data payload is encrypted.
-                example: null
-      required: true
+            $ref: "#/components/schemas/PublicationDocumentGenerateRequest"
+          examples:
+            plain:
+              summary: Plain JSON data
+              value:
+                shortId: "kT3nQ"
+                data:
+                  client_name: Acme GmbH
+                authorEmail: anna.becker@example.com
+                clientName: Acme GmbH
+                caseName: "2026-114"
+            encrypted:
+              summary: Encrypted data (illustrative ciphertext)
+              value:
+                shortId: "kT3nQ"
+                data: "pPwwCexLpvyE1XJmX2Sz2uMtI9QZ0r1N2c0eoVq6zQ4rZ2nNQjR1p3hZ2s0="
+                nonce: AAECAwQFBgcICQoLDA0ODxAREhMUFRYX
     SecretURLPublicationDocument:
+      required: true
       content:
         application/json:
           schema:
-            type: object
-            required:
-              - shortId
-              - data
-            properties:
-              shortId:
-                type: string
-                description: The shortId of the publication from which a document should be generated.
-              data:
-                type: object
-                description: The data object with the mapped fields as keys, and the answer values for the values. Must be serialized JSON.
-                example:
-                  {
-                    "fieldName1": true,
-                    fieldName2: false,
-                    fieldName3: "First name",
-                    serialField1: ["namePerson1", "namePerson2", "namePerson2"],
-                    serialField2: ["namePerson1", "namePerson2", "namePerson2"],
-                  }
-              authorEmail:
-                type: string
-                description: Email of the author of the document.
-              autoExport:
-                type: boolean
-                description: Flag to automatically export the document upon rendering.
-                example: false
-      required: true
+            $ref: "#/components/schemas/SecretUrlGenerateRequest"
+          examples:
+            plain:
+              summary: Plain JSON data
+              value:
+                shortId: "kT3nQ"
+                data:
+                  client_name: Acme GmbH
+                authorEmail: anna.becker@example.com
+                autoExport: false
   securitySchemes:
     Bearer:
       type: http
       scheme: bearer
+      description: The API key, in the form `<ApiClientId>@<ApiSecretKey>`
