@@ -57,9 +57,9 @@ info:
     ciphertext = nacl.box(utf8(JSON.stringify(data)), nonce, base64decode(encryptionKey), base64decode(ApiSecretKey))
     ```
 
-    Send `base64(ciphertext)` as `data` and `base64(nonce)` as `nonce`. `ApiSecretKey` is the part of the API key after the `@`. NaCl requires a unique nonce for every message encrypted with the same keys, so never reuse a nonce, and encrypt only `data` this way. The nonce must decode to exactly 24 bytes, and `data` must be a base64 string exactly when a `nonce` is sent.
+    Send `base64(ciphertext)` as `data` and `base64(nonce)` as `nonce`. `ApiSecretKey` is the part of the API key after the `@`. Never reuse a nonce: NaCl requires a unique one for every message. The nonce must decode to exactly 24 bytes, and `data` must be a base64 string exactly when a `nonce` is sent.
 
-    When you send encrypted data, omit `meta`, `clientName` and `caseName`, even if their values are not sensitive: Lawlift would encrypt them with the same nonce, and any second message under a nonce weakens the protection of `data` too. The API still accepts `meta` as a base64 ciphertext for older integrations. `authorEmail` is always plain text.
+    When you send encrypted data, send one encrypted `data` value with a fresh nonce for every request, and omit `meta`, `clientName` and `caseName`. `authorEmail` is always plain text. For older integrations the API still accepts `meta` as a base64 ciphertext.
 
     ### Changelog
 
