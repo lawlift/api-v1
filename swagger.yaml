@@ -567,7 +567,7 @@ components:
       additionalProperties:
         $ref: "#/components/schemas/ApiValue"
       example:
-        contract_party: Beta Logistik AG
+        contract_party: Wile E. Coyote Rocket Supplies
         accepted: true
         signatories: ["Anna Becker", "Jonas Weber"]
     Ciphertext:
@@ -920,7 +920,7 @@ components:
               value:
                 templateId: "A1b2C3d4E5f6G7h8I"
                 data:
-                  contract_party: Beta Logistik AG
+                  contract_party: Wile E. Coyote Rocket Supplies
                   accepted: true
                   signatories: ["Anna Becker", null, "Jonas Weber"]
                 authorEmail: anna.becker@example.com
@@ -947,7 +947,7 @@ components:
               value:
                 shortId: "kT3nQ"
                 data:
-                  contract_party: Beta Logistik AG
+                  contract_party: Wile E. Coyote Rocket Supplies
                 authorEmail: anna.becker@example.com
                 clientName: Acme GmbH
                 caseName: "2026-114"
@@ -969,7 +969,7 @@ components:
               value:
                 shortId: "kT3nQ"
                 data:
-                  contract_party: Beta Logistik AG
+                  contract_party: Wile E. Coyote Rocket Supplies
                 authorEmail: anna.becker@example.com
                 autoExport: false
   securitySchemes:
