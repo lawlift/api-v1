@@ -357,7 +357,7 @@ paths:
                   summary: Not a text value
                   value:
                     error: api.invalid_field_value
-                    message: 'The following fields map to text input fields and must be a string or number: "client_name" (received boolean)'
+                    message: 'The following fields map to text input fields and must be a string or number: "contract_party" (received boolean)'
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -494,7 +494,7 @@ components:
       items:
         type: string
       example:
-        - client_name
+        - contract_party
         - accepted
     Publication:
       type: object
@@ -567,7 +567,7 @@ components:
       additionalProperties:
         $ref: "#/components/schemas/ApiValue"
       example:
-        client_name: Acme GmbH
+        contract_party: Beta Logistik AG
         accepted: true
         signatories: ["Anna Becker", "Jonas Weber"]
     Ciphertext:
@@ -920,7 +920,7 @@ components:
               value:
                 templateId: "A1b2C3d4E5f6G7h8I"
                 data:
-                  client_name: Acme GmbH
+                  contract_party: Beta Logistik AG
                   accepted: true
                   signatories: ["Anna Becker", null, "Jonas Weber"]
                 authorEmail: anna.becker@example.com
@@ -947,7 +947,7 @@ components:
               value:
                 shortId: "kT3nQ"
                 data:
-                  client_name: Acme GmbH
+                  contract_party: Beta Logistik AG
                 authorEmail: anna.becker@example.com
                 clientName: Acme GmbH
                 caseName: "2026-114"
@@ -969,7 +969,7 @@ components:
               value:
                 shortId: "kT3nQ"
                 data:
-                  client_name: Acme GmbH
+                  contract_party: Beta Logistik AG
                 authorEmail: anna.becker@example.com
                 autoExport: false
   securitySchemes:
